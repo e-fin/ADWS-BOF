@@ -2146,6 +2146,7 @@ extern "C" {
 		"<a:MessageID>urn:uuid:{uuid}</a:MessageID>"
 		"<a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo>"
 		"<a:To s:mustUnderstand=\"1\">net.tcp://{fqdn}:9389/ActiveDirectoryWebServices/Windows/Enumeration</a:To>"
+		"{controls}"
 		"</s:Header>"
 		"<s:Body xmlns:wsen=\"http://schemas.xmlsoap.org/ws/2004/09/enumeration\""
 		" xmlns:adlq=\"http://schemas.microsoft.com/2008/1/ActiveDirectory/Dialect/LdapQuery\">"
@@ -2178,6 +2179,7 @@ extern "C" {
 		"<a:MessageID>urn:uuid:{uuid}</a:MessageID>"
 		"<a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo>"
 		"<a:To s:mustUnderstand=\"1\">net.tcp://{fqdn}:9389/ActiveDirectoryWebServices/Windows/Enumeration</a:To>"
+		"{controls}"
 		"</s:Header>"
 		"<s:Body xmlns:wsen=\"http://schemas.xmlsoap.org/ws/2004/09/enumeration\""
 		" xmlns:adlq=\"http://schemas.microsoft.com/2008/1/ActiveDirectory/Dialect/LdapQuery\">"
@@ -2537,12 +2539,19 @@ extern "C" {
 		const char* base_dn,
 		AdwsCallback callback,
 		void* userdata,
-		u32 max_elements)
+		u32 max_elements,
+		int want_sd_control)
 	{
 		if (!max_elements) max_elements = 256;
 
 		int nattr = 0;
 		if (attributes) while (attributes[nattr]) nattr++;
+
+		const char* controls_xml = want_sd_control
+			? "<ad:controls><ad:control type=\"1.2.840.113556.1.4.801\" criticality=\"true\">"
+			  "<ad:controlValue xsi:type=\"xsd:base64Binary\">MAMCAQc=</ad:controlValue>"
+			  "</ad:control></ad:controls>"
+			: "";
 
 		char uuid[37]; generate_uuid(uuid);
 		const char* scope_str = "Subtree";
@@ -2550,13 +2559,14 @@ extern "C" {
 
 		if (!attributes || nattr == 0) {
 			const char* kvs[] = {
-				"uuid",    uuid,
-				"fqdn",    c->fqdn,
-				"query",   ldap_filter ? ldap_filter : "(objectClass=*)",
-				"baseobj", base_dn ? base_dn : "",
-				"scope",   scope_str
+				"uuid",     uuid,
+				"fqdn",     c->fqdn,
+				"query",    ldap_filter ? ldap_filter : "(objectClass=*)",
+				"baseobj",  base_dn ? base_dn : "",
+				"scope",    scope_str,
+				"controls", controls_xml
 			};
-			enum_xml = tpl_fill(kEnumTplNoAttr, kvs, 10);
+			enum_xml = tpl_fill(kEnumTplNoAttr, kvs, 12);
 		}
 		else {
 			char* attr_xml = build_attr_list(attributes, nattr);
@@ -2567,9 +2577,10 @@ extern "C" {
 				"query",      ldap_filter ? ldap_filter : "(objectClass=*)",
 				"baseobj",    base_dn ? base_dn : "",
 				"scope",      scope_str,
-				"attributes", attr_xml
+				"attributes", attr_xml,
+				"controls",   controls_xml
 			};
-			enum_xml = tpl_fill(kEnumTpl, kvs, 12);
+			enum_xml = tpl_fill(kEnumTpl, kvs, 14);
 			adws_free(attr_xml);
 		}
 		if (!enum_xml) return FALSE;
@@ -3003,6 +3014,19 @@ extern "C" {
 		}
 		attr_ptrs[attr_count] = NULL;
 
+		int want_sd_control = FALSE;
+		/* Detect * in attribute list: enable SD flags control, strip * from list */
+		for (int ai = 0; ai < attr_count; ai++) {
+			if (attr_ptrs[ai][0] == '*' && attr_ptrs[ai][1] == '\0') {
+				want_sd_control = TRUE;
+				for (int aj = ai; aj < attr_count; aj++)
+					attr_ptrs[aj] = attr_ptrs[aj + 1];
+				attr_count--;
+				ai--;
+			}
+		}
+		attr_ptrs[attr_count] = NULL;
+
 		const char** attrs = (attr_count > 0) ? (const char**)attr_ptrs : NULL;
 
 		if (adws_strcmp(ip, "NULL") == 0) {
@@ -3022,7 +3046,7 @@ extern "C" {
 
 		AdwsResult result;
 		adws_memset(&result, 0, sizeof(result));
-		adws_enumerate(c, query, attrs, dn, collect_callback, &result, 100000);
+		adws_enumerate(c, query, attrs, dn, collect_callback, &result, 100000, want_sd_control);
 
 		for (size_t i = 0; i < result.count; i++) {
 			AdwsObject* obj = &result.objects[i];
