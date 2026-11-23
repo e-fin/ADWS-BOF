@@ -10,14 +10,15 @@ beacon_command_register(
 		--username		(OPTIONAL)Username to use for authentication, use --domain to specify user domain. 
 		--password		(OPTIONAL) Password to use for authentication. (OPTIONAL)
 		--query			LDAP Query, CNA handles spaces in arguments, dont need to use quotes.
-		--attrs			(OPTIONAL)Attributes for LDAP query, provide none to choose * 
-		--dn            		Search Base for the LDAP Query 
-		
+		--attrs			(OPTIONAL) Attributes for LDAP query. Use * to return all attributes including nTSecurityDescriptor.
+		--dn            		Search Base for the LDAP Query
+
 	Notes:
 		- Do not wrap any arguments in quotes.
 		- Arguments can be placed in any order.
 		- Providing no username or password will use current access token.
 		- Providing no IP will automatically determine DC IP.
+		- Output is BOFHound-compatible for BloodHound ingestion.
 ");
 
 alias adwsldapsearch {

@@ -23,7 +23,7 @@ beacon> adwsldapsearch
 		--username		(OPTIONAL)Username to use for authentication, use --domain to specify user domain. 
 		--password		(OPTIONAL) Password to use for authentication. (OPTIONAL)
 		--query			LDAP Query, CNA handles spaces in arguments, dont need to use quotes.
-		--attrs			(OPTIONAL)Attributes for LDAP query, provide none to choose * 
+		--attrs			(OPTIONAL) Attributes for LDAP query. Use * to return all attributes including nTSecurityDescriptor. 
 		--dn            Search Base for the LDAP Query 
 		
 	Notes:
@@ -35,190 +35,71 @@ beacon> adwsldapsearch
 
 ## Example Usage
 
-#### Provided Credentials, attributes set to *
+#### All attributes with nTSecurityDescriptor (`--attrs *`)
+
+Using `--attrs *` automatically includes `nTSecurityDescriptor` by adding the SD flags LDAP control to the request.
 
 ```
-[06/05 17:10:53] beacon> adwsldapsearch --ip 192.168.1.100 --domain lab.local --username administrator --password nicetry --query (&(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins,CN=Users,DC=lab,DC=local)) --dn DC=lab,DC=local
-[06/05 17:10:53] [+] host called home, sent: 105470 bytes
-[06/05 17:10:53] [+] received output:
-[*] Object 1
-  logonCount                    : 50
-  codePage                      : 0
-  objectCategory                : CN=Person,CN=Schema,CN=Configuration,DC=lab,DC=local
-  description                   : Built-in account for administering the computer/domain
-  uSNChanged                    : 69677
-  instanceType                  : 4
-  name                          : Administrator
-  badPasswordTime               : 134243686929634297
-  pwdLastSet                    : 134176712944191294
-  objectClass                   : top
-  objectClass                   : person
-  objectClass                   : organizationalPerson
-  objectClass                   : user
-  badPwdCount                   : 0
-  sAMAccountType                : 805306368
-  lastLogonTimestamp            : 134249737202264337
-  uSNCreated                    : 8196
-  objectGUID                    : {4B2E7F70-8614-4EB5-88ED-BDA213DEFA50}
-  memberOf                      : CN=Group Policy Creator Owners,CN=Users,DC=lab,DC=local
-  memberOf                      : CN=Domain Admins,CN=Users,DC=lab,DC=local
-  memberOf                      : CN=Enterprise Admins,CN=Users,DC=lab,DC=local
-  memberOf                      : CN=Schema Admins,CN=Users,DC=lab,DC=local
-  memberOf                      : CN=Administrators,CN=Builtin,DC=lab,DC=local
-  whenCreated                   : 20260311141845.0Z
-  userAccountControl            : 66048
-  cn                            : Administrator
-  countryCode                   : 0
-  primaryGroupID                : 513
-  whenChanged                   : 20260603152200.0Z
-  dSCorePropagationData         : 20260311143504.0Z
-  dSCorePropagationData         : 20260311143504.0Z
-  dSCorePropagationData         : 20260311141954.0Z
-  dSCorePropagationData         : 16010101181216.0Z
-  lastLogon                     : 134249766192554339
-  distinguishedName             : CN=Administrator,CN=Users,DC=lab,DC=local
-  adminCount                    : 1
-  isCriticalSystemObject        : TRUE
-  sAMAccountName                : Administrator
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-500
-  lastLogoff                    : 0
-  accountExpires                : 9223372036854775807
-  container-hierarchy-parent    : 32b63b29-6ec4-4d64-9c73-da0cc9e026a6
-  relativeDistinguishedName     : CN=Administrator
-  distinguishedName             : CN=Administrator,CN=Users,DC=lab,DC=local
-
-[06/05 17:10:53] [+] received output:
-[*] Object 2
-  logonCount                    : 44
-  codePage                      : 0
-  objectCategory                : CN=Person,CN=Schema,CN=Configuration,DC=lab,DC=local
-  dSCorePropagationData         : 20260423165034.0Z
-  dSCorePropagationData         : 16010101000000.0Z
-  uSNChanged                    : 66772
-  instanceType                  : 4
-  name                          : domainuser1
-  badPasswordTime               : 134237718550978880
-  pwdLastSet                    : 134177141599763086
-  objectClass                   : top
-  objectClass                   : person
-  objectClass                   : organizationalPerson
-  objectClass                   : user
-  badPwdCount                   : 0
-  sAMAccountType                : 805306368
-  lastLogonTimestamp            : 134246849608723280
-  uSNCreated                    : 16429
-  objectGUID                    : {6DEB9A5E-3ADA-4E21-93FA-5F7DB6EFAA7B}
-  memberOf                      : CN=Domain Admins,CN=Users,DC=lab,DC=local
-  whenCreated                   : 20260311144919.0Z
-  userAccountControl            : 66048
-  cn                            : domainuser1
-  countryCode                   : 0
-  primaryGroupID                : 513
-  whenChanged                   : 20260531070920.0Z
-  lastLogon                     : 134248849202713069
-  distinguishedName             : CN=domainuser1,CN=Users,DC=lab,DC=local
-  adminCount                    : 1
-  sAMAccountName                : domainuser1
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-1106
-  lastLogoff                    : 0
-  displayName                   : domainuser1
-  accountExpires                : 9223372036854775807
-  userPrincipalName             : domainuser1@lab.local
-  container-hierarchy-parent    : 32b63b29-6ec4-4d64-9c73-da0cc9e026a6
-  relativeDistinguishedName     : CN=domainuser1
-  distinguishedName             : CN=domainuser1,CN=Users,DC=lab,DC=local
-
-[06/05 17:10:53] [+] received output:
-[*] Object 3
-  logonCount                    : 0
-  codePage                      : 0
-  objectCategory                : CN=Person,CN=Schema,CN=Configuration,DC=lab,DC=local
-  dSCorePropagationData         : 20260603152410.0Z
-  dSCorePropagationData         : 16010101000000.0Z
-  uSNChanged                    : 69679
-  instanceType                  : 4
-  name                          : labadmin
-  badPasswordTime               : 0
-  pwdLastSet                    : 134249731714679835
-  objectClass                   : top
-  objectClass                   : person
-  objectClass                   : organizationalPerson
-  objectClass                   : user
-  badPwdCount                   : 0
-  sAMAccountType                : 805306368
-  lastLogonTimestamp            : 134249732251991876
-  uSNCreated                    : 69659
-  objectGUID                    : {95A0188B-C2DC-4C73-8628-EA786216A967}
-  memberOf                      : CN=Domain Admins,CN=Users,DC=lab,DC=local
-  whenCreated                   : 20260603151251.0Z
-  userAccountControl            : 66048
-  cn                            : labadmin
-  countryCode                   : 0
-  primaryGroupID                : 513
-  whenChanged                   : 20260603152410.0Z
-  lastLogon                     : 0
-  distinguishedName             : CN=labadmin,CN=Users,DC=lab,DC=local
-  adminCount                    : 1
-  sAMAccountName                : labadmin
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-1111
-  lastLogoff                    : 0
-  displayName                   : labadmin
-  accountExpires                : 9223372036854775807
-  userPrincipalName             : labadmin@lab.local
-  container-hierarchy-parent    : 32b63b29-6ec4-4d64-9c73-da0cc9e026a6
-  relativeDistinguishedName     : CN=labadmin
-  distinguishedName             : CN=labadmin,CN=Users,DC=lab,DC=local
+beacon> adwsldapsearch --ip 192.168.1.100 --domain lab.local --username administrator --password nicetry --query (&(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins,CN=Users,DC=lab,DC=local)) --dn DC=lab,DC=local --attrs *
+[+] received output:
+--------------------
+logonCount: 50
+codePage: 0
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=lab,DC=local
+description: Built-in account for administering the computer/domain
+name: Administrator
+objectClass: top, person, organizationalPerson, user
+objectGUID: 4B2E7F70-8614-4EB5-88ED-BDA213DEFA50
+memberOf: CN=Group Policy Creator Owners,CN=Users,DC=lab,DC=local, CN=Domain Admins,CN=Users,DC=lab,DC=local, CN=Enterprise Admins,CN=Users,DC=lab,DC=local
+userAccountControl: 66048
+primaryGroupID: 513
+distinguishedName: CN=Administrator,CN=Users,DC=lab,DC=local
+adminCount: 1
+sAMAccountName: Administrator
+objectSid: S-1-5-21-1063646002-3733688200-3763894859-500
+nTSecurityDescriptor: AQAEnFQFAAAAAAAUAAAA...
+--------------------
+Retrieved 1 result
 ```
 
-#### No credentials (use current access token), specify attributes
+#### Specific attributes, auto-resolve DC IP
 
 ```
-[06/11 09:29:03] beacon> adwsldapsearch --ip 192.168.1.100 --domain lab.local --query (&(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins,CN=Users,DC=lab,DC=local)) --dn DC=lab,DC=local --attrs samaccountname,objectsid
-[06/11 09:29:03] [+] host called home, sent: 105814 bytes
-[06/11 09:29:04] [+] received output:
-[*] Object 1
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-500
-  sAMAccountName                : Administrator
-
-[06/11 09:29:04] [+] received output:
-[*] Object 2
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-1106
-  sAMAccountName                : domainuser1
-
-[06/11 09:29:04] [+] received output:
-[*] Object 3
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-1111
-  sAMAccountName                : labadmin
+beacon> adwsldapsearch --domain lab.local --query (&(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins,CN=Users,DC=lab,DC=local)) --dn DC=lab,DC=local --attrs sAMAccountName,objectSid
+[+] received output:
+--------------------
+objectSid: S-1-5-21-1063646002-3733688200-3763894859-500
+sAMAccountName: Administrator
+--------------------
+objectSid: S-1-5-21-1063646002-3733688200-3763894859-1106
+sAMAccountName: domainuser1
+--------------------
+objectSid: S-1-5-21-1063646002-3733688200-3763894859-1111
+sAMAccountName: labadmin
+--------------------
+Retrieved 3 results
 ```
 
-#### No credentials (use current access token), specify attributes, automatically resolve DC IP
+## BOFHound Integration
 
+Output is formatted for direct ingestion by [BOFHound](https://github.com/coffeegist/bofhound), which converts LDAP data into BloodHound-compatible JSON.
+
+```bash
+# 1. Save beacon output to a file
+# 2. Run bofhound
+bofhound -i adws_output.txt -o /data/
+
+# 3. Import into BloodHound
+# Upload the generated JSON files from /data/ into BloodHound
 ```
-[06/12 12:34:21] beacon> adwsldapsearch  --domain lab.local --query (&(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins,CN=Users,DC=lab,DC=local)) --dn DC=lab,DC=local --attrs samaccountname,objectsid
-[06/12 12:34:21] [+] host called home, sent: 93472 bytes
-[06/12 12:34:22] [+] received output:
-[*] Object 1
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-500
-  sAMAccountName                : Administrator
 
-[06/12 12:34:22] [+] received output:
-[*] Object 2
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-1106
-  sAMAccountName                : domainuser1
-
-[06/12 12:34:22] [+] received output:
-[*] Object 3
-  objectSid                     : S-1-5-21-1063646002-3733688200-3763894859-1111
-  sAMAccountName                : labadmin
-```
+For best results with BloodHound, query with `--attrs *` to include all attributes and security descriptors.
 
 ## TODO
 
-- [x] user specify dn
+- [x] User specify dn
 - [x] Authenticate with current access token
 - [x] Auto resolve DC
-- [ ] Add feature to allow operator to specify * in attributes with other attributes (example: *,ntsecuritydescriptor)
-- [ ] Look into making output better
-- [ ] Create complimentary Python script to convert output into BH JSON for ingestion
+- [x] `--attrs *` includes nTSecurityDescriptor (SD flags control)
+- [x] BOFHound-compatible output format
 - [ ] Test and implement features like configuring RBCD, etc
-- [ ] Cleanup code
