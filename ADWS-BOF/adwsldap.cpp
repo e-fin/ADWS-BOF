@@ -2940,19 +2940,18 @@ extern "C" {
 
 	/* ─── GUID / SID parsing (matching BridgeHead reference) ─────────────────── */
 
-	int adws_parse_guid(const u8* bytes, char out[39]) {
+	int adws_parse_guid(const u8* bytes, char out[37]) {
 		if (!bytes) return FALSE;
 		u32 d1 = (u32)bytes[0] | (u32)bytes[1] << 8 | (u32)bytes[2] << 16 | (u32)bytes[3] << 24;
 		u16 d2 = (u16)bytes[4] | (u16)bytes[5] << 8;
 		u16 d3 = (u16)bytes[6] | (u16)bytes[7] << 8;
-		out[0] = '{';
-		u64_to_hex(d1, out + 1, 8); out[9] = '-';
-		u64_to_hex(d2, out + 10, 4); out[14] = '-';
-		u64_to_hex(d3, out + 15, 4); out[19] = '-';
-		u64_to_hex(((u64)bytes[8] << 8) | bytes[9], out + 20, 4); out[24] = '-';
+		u64_to_hex(d1, out, 8); out[8] = '-';
+		u64_to_hex(d2, out + 9, 4); out[13] = '-';
+		u64_to_hex(d3, out + 14, 4); out[18] = '-';
+		u64_to_hex(((u64)bytes[8] << 8) | bytes[9], out + 19, 4); out[23] = '-';
 		u64_to_hex(((u64)bytes[10] << 40) | ((u64)bytes[11] << 32) | ((u64)bytes[12] << 24) |
-			((u64)bytes[13] << 16) | ((u64)bytes[14] << 8) | bytes[15], out + 25, 12);
-		out[37] = '}'; out[38] = 0;
+			((u64)bytes[13] << 16) | ((u64)bytes[14] << 8) | bytes[15], out + 24, 12);
+		out[36] = 0;
 		return TRUE;
 	}
 
@@ -3052,27 +3051,19 @@ extern "C" {
 			AdwsObject* obj = &result.objects[i];
 			Buf out = buf_new();
 
-			/* Object header */
-			{
-				char tmp[32];
-				buf_append_str(&out, "[*] Object ");
-				u32_to_str((u32)(i + 1), tmp, sizeof(tmp));
-				buf_append_str(&out, tmp);
-				buf_append_str(&out, "\n");
-			}
+			buf_append_str(&out, "--------------------\n");
 
 			for (size_t j = 0; j < obj->attr_count; j++) {
 				AdwsAttr* attr = &obj->attrs[j];
+				if (attr->value_count == 0) continue;
+
+				buf_append_str(&out, attr->name);
+				buf_append_str(&out, ": ");
 
 				for (size_t k = 0; k < attr->value_count; k++) {
-					const char* val = attr->values[k] ? attr->values[k] : "(null)";
+					const char* val = attr->values[k] ? attr->values[k] : "";
 
-					/* pad attribute name to 30 chars */
-					size_t nlen = adws_strlen(attr->name);
-					buf_append_str(&out, "  ");
-					buf_append_str(&out, attr->name);
-					for (size_t p = nlen; p < 30; p++) buf_push(&out, ' ');
-					buf_append_str(&out, ": ");
+					if (k > 0) buf_append_str(&out, ", ");
 
 					if (adws_strcmp(attr->name, "objectSid") == 0) {
 						Buf decoded = buf_new();
@@ -3091,7 +3082,7 @@ extern "C" {
 						Buf decoded = buf_new();
 						base64_decode(&decoded, val, adws_strlen(val));
 						if (decoded.len == 16) {
-							char guid_str[39];
+							char guid_str[37];
 							adws_parse_guid(decoded.data, guid_str);
 							buf_append_str(&out, guid_str);
 						}
@@ -3103,15 +3094,28 @@ extern "C" {
 					else {
 						buf_append_str(&out, val);
 					}
-
-					buf_append_str(&out, "\n");
 				}
+
+				buf_append_str(&out, "\n");
 			}
 
-			buf_push(&out, 0); /* NUL terminate */
+			buf_push(&out, 0);
 			BeaconPrintf(CALLBACK_OUTPUT, "%s", (char*)out.data);
 			buf_free(&out);
 		}
+
+		{
+			Buf footer = buf_new();
+			buf_append_str(&footer, "--------------------\nRetrieved ");
+			char tmp[12];
+			u32_to_str((u32)result.count, tmp, sizeof(tmp));
+			buf_append_str(&footer, tmp);
+			buf_append_str(&footer, result.count == 1 ? " result\n" : " results\n");
+			buf_push(&footer, 0);
+			BeaconPrintf(CALLBACK_OUTPUT, "%s", (char*)footer.data);
+			buf_free(&footer);
+		}
+
 		adws_close(c);
 	}
 }
