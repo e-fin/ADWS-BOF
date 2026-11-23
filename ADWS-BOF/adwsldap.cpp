@@ -16,7 +16,6 @@
 
 extern "C" {
 #include "beacon.h"
-#include "sleepmask.h"
 
 	// Declare LoadLibraryA
 	DECLSPEC_IMPORT HMODULE WINAPI KERNEL32$LoadLibraryA(LPCSTR);
@@ -201,12 +200,6 @@ extern "C" {
 		while (*a && adws_tolower(*a) == adws_tolower(*b)) { a++; b++; }
 		return (unsigned char)adws_tolower(*a) - (unsigned char)adws_tolower(*b);
 	}
-
-	/* ─── Dynamic heap (wraps HeapAlloc/HeapFree) --- */
-
-	static HANDLE g_heap;
-	static PFN_HeapAlloc  pfn_HeapAlloc;
-	static PFN_HeapFree   pfn_HeapFree;
 
 	static void* adws_alloc(size_t n) {
 		//DFR_LOCAL(KERNEL32, HeapAlloc);
@@ -1239,87 +1232,7 @@ extern "C" {
 			base64_encode(xml, bytes, len);
 			adws_free(bytes);
 		}
-		else if (base == 0xA0) { /* Bytes16Text — length u16, emit base64 */
-			u32 len; if (!nbfse_read_u16le(r, &len)) return FALSE;
-			u8* bytes = (u8*)adws_alloc(len + 1);
-			if (!bytes) return FALSE;
-			for (u32 i = 0; i < len; i++) {
-				u8 b; if (!nbfse_read_byte(r, &b)) { adws_free(bytes); return FALSE; }
-				bytes[i] = b;
-			}
-			base64_encode(xml, bytes, len);
-			adws_free(bytes);
-		}
-		else if (base == 0xA2) { /* Bytes32Text — length u32, emit base64 */
-			u32 len; if (!nbfse_read_u32le(r, &len)) return FALSE;
-			u8* bytes = (u8*)adws_alloc(len + 1);
-			if (!bytes) return FALSE;
-			for (u32 i = 0; i < len; i++) {
-				u8 b; if (!nbfse_read_byte(r, &b)) { adws_free(bytes); return FALSE; }
-				bytes[i] = b;
-			}
-			base64_encode(xml, bytes, len);
-			adws_free(bytes);
-		}
-		else if (base == 0xA4) { /* EmptyText — nothing to emit */
-		}
-		else if (base == 0xA6) { /* Inband dictionary text — varint index */
-			u32 idx; if (!nbfse_read_varint(r, &idx)) return FALSE;
-			u32 entry = idx >> 1;
-			if (entry < r->dict_count && r->dict[entry])
-				buf_append_str(xml, r->dict[entry]);
-		}
-		else if (base == 0xA8) { /* UniqueIdText — 16 bytes → urn:uuid: */
-			u8 bytes[16];
-			for (int i = 0; i < 16; i++) {
-				u8 b; if (!nbfse_read_byte(r, &b)) return FALSE;
-				bytes[i] = b;
-			}
-			u32 d1 = (u32)bytes[0] | (u32)bytes[1] << 8 | (u32)bytes[2] << 16 | (u32)bytes[3] << 24;
-			u16 d2 = (u16)bytes[4] | (u16)bytes[5] << 8;
-			u16 d3 = (u16)bytes[6] | (u16)bytes[7] << 8;
-			buf_append_str(xml, "urn:uuid:");
-			char tmp[40];
-			u64_to_hex(d1, tmp, 8); tmp[8] = '-'; buf_append(xml, (u8*)tmp, 9);
-			u64_to_hex(d2, tmp, 4); tmp[4] = '-'; buf_append(xml, (u8*)tmp, 5);
-			u64_to_hex(d3, tmp, 4); tmp[4] = '-'; buf_append(xml, (u8*)tmp, 5);
-			u64_to_hex(((u64)bytes[8] << 8) | bytes[9], tmp, 4); tmp[4] = '-';
-			buf_append(xml, (u8*)tmp, 5);
-			u64_to_hex(
-				((u64)bytes[10] << 40) | ((u64)bytes[11] << 32) | ((u64)bytes[12] << 24) |
-				((u64)bytes[13] << 16) | ((u64)bytes[14] << 8) | bytes[15],
-				tmp, 12);
-			buf_append(xml, (u8*)tmp, 12);
-		}
-		else if (base == 0xAA) { /* TimeSpanText — 8 bytes LE */
-			u8 b[8];
-			for (int i = 0; i < 8; i++) { if (!nbfse_read_byte(r, &b[i])) return FALSE; }
-			u64 v = (u64)b[0] | (u64)b[1] << 8 | (u64)b[2] << 16 | (u64)b[3] << 24 |
-				(u64)b[4] << 32 | (u64)b[5] << 40 | (u64)b[6] << 48 | (u64)b[7] << 56;
-			if (v == 0) {
-				buf_push(xml, '0');
-			}
-			else {
-				char dtmp[24]; int dn = 0;
-				while (v) { dtmp[dn++] = (char)('0' + (v % 10)); v /= 10; }
-				for (int i = dn - 1; i >= 0; i--) buf_push(xml, (u8)dtmp[i]);
-			}
-		}
-		else if (base == 0xAC) { /* DateTimeText — 8 bytes LE */
-			u8 b[8];
-			for (int i = 0; i < 8; i++) { if (!nbfse_read_byte(r, &b[i])) return FALSE; }
-			u64 v = (u64)b[0] | (u64)b[1] << 8 | (u64)b[2] << 16 | (u64)b[3] << 24 |
-				(u64)b[4] << 32 | (u64)b[5] << 40 | (u64)b[6] << 48 | (u64)b[7] << 56;
-			if (v == 0) {
-				buf_push(xml, '0');
-			}
-			else {
-				char dtmp[24]; int dn = 0;
-				while (v) { dtmp[dn++] = (char)('0' + (v % 10)); v /= 10; }
-				for (int i = dn - 1; i >= 0; i--) buf_push(xml, (u8)dtmp[i]);
-			}
-		}
-		else if (base == 0xAE) { /* DictionaryText — static dict varint index */
+		else if (base == 0xAE) { /* QNameDictionaryText — static dict varint index */
 			u32 idx; if (!nbfse_read_varint(r, &idx)) return FALSE;
 			const char* s = nbfse_dict_lookup(r, idx);
 			if (!buf_append_str(xml, s)) return FALSE;
@@ -2127,31 +2040,8 @@ extern "C" {
 
 	/* ─── SOAP request/response round-trip ---─── */
 	static int adws_send_request(AdwsClient* c, const char* xml) {
-		size_t xlen = adws_strlen(xml);
-		// print in 200-char chunks
-		for (size_t i = 0; i < xlen; i += 200) {
-			size_t chunk = xlen - i;
-			if (chunk > 200) chunk = 200;
-			char tmp[201];
-			adws_memcpy(tmp, xml + i, chunk);
-			tmp[chunk] = 0;
-		}
-
 		Buf enc = buf_new();
 		nbfse_encode_xml(xml, adws_strlen(xml), &enc);
-
-		// Print first 32 bytes
-		char hexbuf[200] = { 0 };
-		for (size_t i = 0; i < enc.len && i < 32; i++) {
-			char h[4];
-			h[0] = "0123456789AB CDEF"[enc.data[i] >> 4];
-			h[1] = "0123456789ABCDEF"[enc.data[i] & 0xF];
-			h[2] = ' '; h[3] = 0;
-			// append manually
-			size_t hl = adws_strlen(hexbuf);
-			hexbuf[hl] = h[0]; hexbuf[hl + 1] = h[1]; hexbuf[hl + 2] = ' '; hexbuf[hl + 3] = 0;
-		}
-
 		int ok = nmf_send_envelope(&c->nmf, enc.data, enc.len);
 		buf_free(&enc);
 		return ok;
@@ -2168,7 +2058,6 @@ extern "C" {
 	}
 
 	/* ─── ADWS Client lifecycle ---─────────────── */
-	//DECLSPEC_IMPORT DWORD WINAPI KERNEL32$HeapAlloc( HANDLE hHeap,
 
 	AdwsClient* adws_connect(
 		const char* host,
@@ -2747,28 +2636,8 @@ extern "C" {
 			Buf xml = buf_new();
 			nbfse_decode(raw_responses[ri].data, raw_responses[ri].len, &xml);
 			char* presp = (char*)xml.data;
-			if (presp) {
-				size_t plen = adws_strlen(presp);
-
-				for (size_t pi = 0; pi < plen; pi += 400) {
-					size_t chunk = plen - pi < 400 ? plen - pi : 400;
-					char tmp[401];
-					adws_memcpy(tmp, presp + pi, chunk);
-					tmp[chunk] = 0;
-
-				}
-			}
 			buf_free(&raw_responses[ri]);
 			if (!presp) continue;
-			if (ri == 0) {
-				size_t plen = adws_strlen(presp);
-
-				for (size_t pi = 0; pi < plen && pi < 5000; pi += 300) {
-					char tmp[301]; size_t chunk = plen - pi; if (chunk > 300) chunk = 300;
-					adws_memcpy(tmp, presp + pi, chunk); tmp[chunk] = 0;
-
-				}
-			}
 			if (xml_find_tag(presp, "EndOfSequence", 0)) end_of_seq = TRUE;
 
 			char* items_open = xml_find_tag(presp, "Items", 0);
