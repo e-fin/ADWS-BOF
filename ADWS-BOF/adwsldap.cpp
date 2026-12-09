@@ -2983,10 +2983,31 @@ extern "C" {
 			}
 		}
 
+		char dn_buf[512];
+		if (!dn || !*dn) {
+			if (domain && *domain) {
+				char* dst = dn_buf;
+				const char* src = domain;
+				int first = 1;
+				while (*src && dst < dn_buf + sizeof(dn_buf) - 5) {
+					if (!first) { *dst++ = ','; }
+					*dst++ = 'D'; *dst++ = 'C'; *dst++ = '=';
+					first = 0;
+					while (*src && *src != '.' && dst < dn_buf + sizeof(dn_buf) - 1) {
+						*dst++ = *src++;
+					}
+					if (*src == '.') src++;
+				}
+				*dst = '\0';
+				dn = dn_buf;
+				BeaconPrintf(CALLBACK_OUTPUT, "[*] Resolved BaseDN from domain: %s", dn);
+			}
+		}
+
 		BeaconPrintf(CALLBACK_OUTPUT, "[*] Target: %s | Filter: %s | Attributes: %s | BaseDN: %s",
 			ip, query && *query ? query : "(objectClass=*)",
 			attrs_str && *attrs_str ? attrs_str : "*",
-			dn && *dn ? dn : "(default)");
+			dn && *dn ? dn : "(none)");
 
 		AdwsClient* c = adws_connect(ip, ip, domain, user, pass, "Enumeration", 120000);
 		if (!c) { return; }
