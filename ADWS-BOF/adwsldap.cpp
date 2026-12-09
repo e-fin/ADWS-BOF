@@ -26,6 +26,8 @@ extern "C" {
 	DECLSPEC_IMPORT HANDLE WINAPI KERNEL32$GetProcessHeap();
 	DECLSPEC_IMPORT LPVOID WINAPI KERNEL32$HeapAlloc(HANDLE hHeap, DWORD dwFlags, SIZE_T dwBytes);
 	DECLSPEC_IMPORT BOOL   WINAPI KERNEL32$HeapFree(HANDLE hHeap, DWORD dwFlags, LPVOID lpMem);
+	DECLSPEC_IMPORT LPVOID WINAPI KERNEL32$VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect);
+	DECLSPEC_IMPORT BOOL   WINAPI KERNEL32$VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType);
 
 
 
@@ -203,11 +205,11 @@ extern "C" {
 
 	static void* adws_alloc(size_t n) {
 		//DFR_LOCAL(KERNEL32, HeapAlloc);
-		return BeaconVirtualAlloc(NULL, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+		return KERNEL32$VirtualAlloc(NULL, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 	}
 	static void adws_free(void* p) {
 
-		if (p) BeaconVirtualFree(p, 0, MEM_RELEASE);
+		if (p) KERNEL32$VirtualFree(p, 0, MEM_RELEASE);
 	}
 	/* realloc: alloc + copy + free old */
 	static void* adws_realloc(void* old_ptr, size_t old_len, size_t new_len) {
@@ -2054,7 +2056,7 @@ extern "C" {
 		const char* resource,  /* "Enumeration" | "Resource" | "ResourceFactory" */
 		int         timeout_ms)
 	{
-		AdwsClient* c = (AdwsClient*)BeaconVirtualAlloc(NULL, sizeof(AdwsClient), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+		AdwsClient* c = (AdwsClient*)KERNEL32$VirtualAlloc(NULL, sizeof(AdwsClient), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 		if (!c) return NULL;
 		c->timeout_ms = timeout_ms;
 
