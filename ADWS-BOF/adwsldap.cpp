@@ -782,17 +782,6 @@ extern "C" {
 
 		if (!ok) return (size_t)-1;
 
-
-		if (nns->rbuf.len >= 2 && nns->rbuf.data[0] == 0x06) {
-			size_t consumed = 0;
-			u32 nmf_size = varint_decode(nns->rbuf.data + 1, nns->rbuf.len - 1, &consumed);
-			if (consumed > 0) {
-				size_t total = 1 + consumed + nmf_size;
-				while (nns->rbuf.len < total) {
-					if (!nns_recv_packet(nns, &nns->rbuf)) return (size_t)-1;
-				}
-			}
-		}
 		size_t n = nns->rbuf.len < wanted ? nns->rbuf.len : wanted;
 		adws_memcpy(buf, nns->rbuf.data, n);
 		nns->rpos = n;
@@ -829,17 +818,16 @@ extern "C" {
 
 			HANDLE hHeap = KERNEL32$GetProcessHeap();
 
-			// 3. Allocate 65536 bytes on the heap (using flag 8 for HEAP_ZERO_MEMORY)
 			u8* tmp = (u8*)KERNEL32$HeapAlloc(hHeap, 8, 65536);
+			if (!tmp) return FALSE;
 			size_t n;
 			if (ctx->nns) {
 				n = nns_recv(ctx->nns, tmp, 65536);
-				if (n == (size_t)-1) return FALSE;
+				if (n == (size_t)-1 || n == 0) { KERNEL32$HeapFree(hHeap, 0, tmp); return FALSE; }
 			}
 			else {
-
 				i32 r = pfn_recv(ctx->sock, (char*)tmp, 65536, 0);
-				if (r <= 0) return FALSE;
+				if (r <= 0) { KERNEL32$HeapFree(hHeap, 0, tmp); return FALSE; }
 				n = (size_t)r;
 			}
 			/* Compact buffer */
@@ -848,7 +836,9 @@ extern "C" {
 				adws_memcpy(ctx->rbuf.data, ctx->rbuf.data + ctx->rpos, remaining);
 				ctx->rbuf.len = remaining; ctx->rpos = 0;
 			}
-			if (!buf_append(&ctx->rbuf, tmp, n)) return FALSE;
+			int ok = buf_append(&ctx->rbuf, tmp, n);
+			KERNEL32$HeapFree(hHeap, 0, tmp);
+			if (!ok) return FALSE;
 		}
 		*out = ctx->rbuf.data[ctx->rpos++];
 		return TRUE;
@@ -1292,20 +1282,17 @@ extern "C" {
 				}
 			}
 		}
-		else if (base == 0xBC) { /* Base64BinaryText — length u8 */
-			u32 len; if (!nbfse_read_u8(r, &len)) return FALSE;
-			u8* bytes = (u8*)adws_alloc(len + 1);
-			if (!bytes) return FALSE;
-			for (u32 i = 0; i < len; i++) {
-				u8 b; if (!nbfse_read_byte(r, &b)) { adws_free(bytes); return FALSE; }
-				bytes[i] = b;
+		else if (base == 0xBC) { /* QNameDictionaryText — prefix byte + dictionary string */
+			u8 pfx; if (!nbfse_read_byte(r, &pfx)) return FALSE;
+			u32 idx; if (!nbfse_read_varint(r, &idx)) return FALSE;
+			if (pfx <= 25) {
+				buf_push(xml, (u8)('a' + pfx));
+				buf_push(xml, ':');
 			}
-			base64_encode(xml, bytes, len);
-			adws_free(bytes);
+			buf_append_str(xml, nbfse_dict_lookup(r, idx));
 		}
 		else {
-			/* Unknown opcode — log and skip to avoid corrupting output */
-
+			return FALSE;
 		}
 
 		if (with_end) return 2;
@@ -1507,8 +1494,7 @@ extern "C" {
 
 		for (;;) {
 			u8 peek; if (!nbfse_read_byte(r, &peek)) return FALSE;
-			if ((peek >= 0x04 && peek <= 0x25) || peek == 0x08 || peek == 0x09 ||
-				peek == 0x0A || peek == 0x0B) {
+			if (peek >= 0x04 && peek <= 0x3F) {
 				if (!nbfse_decode_attr(r, peek, xml)) return FALSE;
 			}
 			else {
@@ -1631,7 +1617,7 @@ extern "C" {
 				varint_encode(out, attr_dict_idx);
 			}
 			else {
-				buf_push(out, (u8)(0x26 + 2 * (pfx[0] - 'a')));
+				buf_push(out, (u8)(0x26 + off));
 				varint_encode(out, (u32)local_len);
 				buf_append(out, (const u8*)local, local_len);
 			}
@@ -2212,6 +2198,7 @@ extern "C" {
 		"<wsen:Pull>"
 		"<wsen:EnumerationContext>{enum_ctx}</wsen:EnumerationContext>"
 		"<wsen:MaxElements>{max_elements}</wsen:MaxElements>"
+		"{controls}"
 		"</wsen:Pull>"
 		"</s:Body>"
 		"</s:Envelope>";
@@ -2603,51 +2590,54 @@ extern "C" {
 
 
 		int stopped = FALSE, end_of_seq = FALSE, ok = TRUE;
-		Buf raw_responses[64];
+		char* decoded_responses[64];
 		int raw_count = 0;
-		adws_memset(raw_responses, 0, sizeof(raw_responses));
+		adws_memset(decoded_responses, 0, sizeof(decoded_responses));
 
 		while (!end_of_seq && raw_count < 64) {
 			char uuid2[37]; generate_uuid(uuid2);
 			char maxel_buf[12]; u32_to_str(max_elements, maxel_buf, sizeof(maxel_buf));
 			const char* pkvs[] = {
 				"uuid", uuid2, "fqdn", c->fqdn,
-				"enum_ctx", enum_ctx, "max_elements", maxel_buf
+				"enum_ctx", enum_ctx, "max_elements", maxel_buf,
+				"controls", controls_xml
 			};
-			char* pull_xml = tpl_fill(kPullTpl, pkvs, 8);
+			char* pull_xml = tpl_fill(kPullTpl, pkvs, 10);
 			if (!pull_xml) break;
 			ok = adws_send_request(c, pull_xml); adws_free(pull_xml);
 			if (!ok) break;
 
-			raw_responses[raw_count] = adws_recv_raw(c);
-			if (!raw_responses[raw_count].data) break;
+			Buf raw = adws_recv_raw(c);
+			if (!raw.data) break;
+
+			/* Check raw NBFSE bytes for EndOfSequence before decoding */
+			for (size_t ri = 0; ri + 15 <= raw.len; ri++) {
+				if (adws_memcmp(raw.data + ri, "EndOfSequence", 13) == 0) {
+					end_of_seq = TRUE; break;
+				}
+			}
+			if (!end_of_seq && raw.len < 600) end_of_seq = TRUE;
+
+			Buf xml = buf_new();
+			int decode_ok = nbfse_decode(raw.data, raw.len, &xml);
+			buf_free(&raw);
+			buf_push(&xml, 0);
+			decoded_responses[raw_count] = (char*)xml.data;
 			raw_count++;
 
-			/* if small response, decode to check for EOS or fault */
-			if (raw_responses[raw_count - 1].len < 2000) {
-				Buf xml = buf_new();
-
-				nbfse_decode(raw_responses[raw_count - 1].data, raw_responses[raw_count - 1].len, &xml);
-				char* decoded = (char*)xml.data;
-				if (decoded) {
-					if (xml_find_tag(decoded, "EndOfSequence", 0)) end_of_seq = TRUE;
-					if (xml_find_tag(decoded, "Fault", 0)) { end_of_seq = TRUE; buf_free(&xml); break; }
-				}
-				buf_free(&xml);
+			if (decoded_responses[raw_count - 1]) {
+				if (xml_find_tag(decoded_responses[raw_count - 1], "EndOfSequence", 0)) end_of_seq = TRUE;
+				if (xml_find_tag(decoded_responses[raw_count - 1], "Fault", 0)) { end_of_seq = TRUE; break; }
 			}
+			if (!decode_ok && !end_of_seq) break;
 		}
 
-		/* now decode and process all collected responses */
+		/* process all decoded responses */
 		AdwsResult* r = (AdwsResult*)userdata;
 
 		for (int ri = 0; ri < raw_count && !stopped; ri++) {
 
-			if (!raw_responses[ri].data) continue;
-
-			Buf xml = buf_new();
-			nbfse_decode(raw_responses[ri].data, raw_responses[ri].len, &xml);
-			char* presp = (char*)xml.data;
-			buf_free(&raw_responses[ri]);
+			char* presp = decoded_responses[ri];
 			if (!presp) continue;
 			if (xml_find_tag(presp, "EndOfSequence", 0)) end_of_seq = TRUE;
 
@@ -2830,61 +2820,7 @@ extern "C" {
 	static int collect_callback(const AdwsObject* obj, void* ud) {
 		AdwsResult* r = (AdwsResult*)ud;
 
-		/* check if we already have an object with the same distinguishedName */
-		const char* dn = adws_attr_value(obj, "distinguishedName");
-		if (!dn) dn = adws_attr_value(obj, "name");
-		if (dn) {
-			for (size_t i = 0; i < r->count; i++) {
-				const char* edn = adws_attr_value(&r->objects[i], "distinguishedName");
-				if (!edn) edn = adws_attr_value(&r->objects[i], "name");
-				if (edn && adws_strcasecmp(dn, edn) == 0) {
-					/* merge attrs into existing object */
-					for (size_t j = 0; j < obj->attr_count; j++) {
-						const AdwsAttr* src = &obj->attrs[j];
-						/* check if attr already exists */
-						int found = 0;
-						for (size_t k = 0; k < r->objects[i].attr_count; k++) {
-							if (adws_strcasecmp(r->objects[i].attrs[k].name, src->name) == 0) {
-								found = 1;
-								/* append values */
-								for (size_t v = 0; v < src->value_count; v++) {
-									size_t vl = adws_strlen(src->values[v]) + 1;
-									char* vc = (char*)adws_alloc(vl);
-									adws_memcpy(vc, src->values[v], vl);
-									r->objects[i].attrs[k].values = (char**)adws_realloc(
-										r->objects[i].attrs[k].values,
-										r->objects[i].attrs[k].value_count * sizeof(char*),
-										(r->objects[i].attrs[k].value_count + 1) * sizeof(char*));
-									r->objects[i].attrs[k].values[r->objects[i].attrs[k].value_count++] = vc;
-								}
-								break;
-							}
-						}
-						if (!found && src->value_count > 0) {
-							/* add new attr */
-							AdwsAttr na; adws_memset(&na, 0, sizeof(na));
-							size_t nl = adws_strlen(src->name) + 1;
-							na.name = (char*)adws_alloc(nl);
-							adws_memcpy(na.name, src->name, nl);
-							na.value_count = src->value_count;
-							na.values = (char**)adws_alloc(src->value_count * sizeof(char*));
-							adws_memset(na.values, 0, src->value_count * sizeof(char*));
-							for (size_t v = 0; v < src->value_count; v++) {
-								size_t vl = adws_strlen(src->values[v]) + 1;
-								na.values[v] = (char*)adws_alloc(vl);
-								adws_memcpy(na.values[v], src->values[v], vl);
-							}
-							r->objects[i].attrs = (AdwsAttr*)adws_realloc(
-								r->objects[i].attrs,
-								r->objects[i].attr_count * sizeof(AdwsAttr),
-								(r->objects[i].attr_count + 1) * sizeof(AdwsAttr));
-							r->objects[i].attrs[r->objects[i].attr_count++] = na;
-						}
-					}
-					return TRUE; /* merged, don't add new object */
-				}
-			}
-		}
+		/* ADWS Pull enumeration guarantees unique objects per context — skip O(n^2) dedup */
 
 		/* new object — grow array if needed */
 		if (r->count >= r->cap) {
@@ -3014,7 +2950,7 @@ extern "C" {
 		attr_ptrs[attr_count] = NULL;
 
 		int want_sd_control = FALSE;
-		/* Detect * in attribute list: enable SD flags control, strip * from list */
+		/* Detect * or nTSecurityDescriptor in attribute list: enable SD flags control */
 		for (int ai = 0; ai < attr_count; ai++) {
 			if (attr_ptrs[ai][0] == '*' && attr_ptrs[ai][1] == '\0') {
 				want_sd_control = TRUE;
@@ -3022,6 +2958,9 @@ extern "C" {
 					attr_ptrs[aj] = attr_ptrs[aj + 1];
 				attr_count--;
 				ai--;
+			}
+			else if (adws_strcasecmp(attr_ptrs[ai], "nTSecurityDescriptor") == 0) {
+				want_sd_control = TRUE;
 			}
 		}
 		attr_ptrs[attr_count] = NULL;
