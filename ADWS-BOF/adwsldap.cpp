@@ -2969,7 +2969,7 @@ extern "C" {
 
 		const char** attrs = (attr_count > 0) ? (const char**)attr_ptrs : NULL;
 
-		if (adws_strcmp(ip, "NULL") == 0) {
+		if (!ip || !*ip || adws_strcmp(ip, "NULL") == 0) {
 			PDOMAIN_CONTROLLER_INFOA pDCI;
 			pfn_DsGetDcNameA = (PFN_DsGetDcNameA)KERNEL32$GetProcAddress(KERNEL32$LoadLibraryA("Netapi32.dll"), "DsGetDcNameA");
 			DWORD ret = pfn_DsGetDcNameA(NULL, NULL, NULL, NULL, DS_RETURN_DNS_NAME, &pDCI);
