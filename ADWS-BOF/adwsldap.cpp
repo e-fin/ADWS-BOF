@@ -516,7 +516,8 @@ extern "C" {
 		adws_memcpy(n->target_name + 5, fqdn, flen + 1);
 
 		SEC_WINNT_AUTH_IDENTITY_A identity;
-		if (adws_strcmp(username, "NULL") == 0) {
+		int use_token = (!username || !*username || adws_strcmp(username, "NULL") == 0);
+		if (use_token) {
 			identity = (SEC_WINNT_AUTH_IDENTITY_A)NULL;
 		}
 		else {
@@ -533,7 +534,7 @@ extern "C" {
 		TimeStamp exp;
 		pfn_AcquireCredHandle = (PFN_AcquireCredHandle)KERNEL32$GetProcAddress(KERNEL32$LoadLibraryA("secur32.dll"), "AcquireCredentialsHandleA");
 		i32 st = NULL;
-		if (adws_strcmp(username, "NULL") == 0) {
+		if (use_token) {
 			st = pfn_AcquireCredHandle(NULL, (char*)pkg, SECPKG_CRED_OUTBOUND, NULL, NULL, NULL, NULL, &n->cred, &exp);
 		}
 		else {
@@ -2969,13 +2970,17 @@ extern "C" {
 
 		const char** attrs = (attr_count > 0) ? (const char**)attr_ptrs : NULL;
 
+		if (!user || !*user || adws_strcmp(user, "NULL") == 0) user = (char*)"NULL";
+		if (!pass || !*pass || adws_strcmp(pass, "NULL") == 0) pass = (char*)"NULL";
+
 		if (!ip || !*ip || adws_strcmp(ip, "NULL") == 0) {
 			PDOMAIN_CONTROLLER_INFOA pDCI;
 			pfn_DsGetDcNameA = (PFN_DsGetDcNameA)KERNEL32$GetProcAddress(KERNEL32$LoadLibraryA("Netapi32.dll"), "DsGetDcNameA");
 			DWORD ret = pfn_DsGetDcNameA(NULL, NULL, NULL, NULL, DS_RETURN_DNS_NAME, &pDCI);
 			if (ret == ERROR_SUCCESS) {
 				ip = pDCI->DomainControllerAddress+2;
-				BeaconPrintf(CALLBACK_OUTPUT, "[*] Found DC: %s", ip);
+				if (!domain || !*domain) domain = pDCI->DomainName;
+				BeaconPrintf(CALLBACK_OUTPUT, "[*] Found DC: %s (domain: %s)", ip, domain);
 			}
 			else {
 				BeaconPrintf(CALLBACK_OUTPUT, "Cant Find DC IP Address, Specify with --ip");
@@ -3010,7 +3015,10 @@ extern "C" {
 			dn && *dn ? dn : "(none)");
 
 		AdwsClient* c = adws_connect(ip, ip, domain, user, pass, "Enumeration", 120000);
-		if (!c) { return; }
+		if (!c) {
+			BeaconPrintf(CALLBACK_OUTPUT, "[-] Failed to connect to ADWS on %s:9389", ip);
+			return;
+		}
 
 		AdwsResult result;
 		adws_memset(&result, 0, sizeof(result));
