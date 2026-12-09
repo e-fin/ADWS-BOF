@@ -2,9 +2,12 @@
 
 This repository is for a beacon object file that allos operators to query LDAP using Active Directory Web Services (ADWS).
 
-Currently it supports using the existing access token, in addition to accepting user supplied credentials.
+All arguments are optional except `--query`. The BOF will auto-resolve what it can:
 
-Domain Controller IP is determined automatically, if it cant be found or can be reached, specify with ```--ip```
+- **IP** — Automatically discovered via `DsGetDcNameA` if not provided. Specify with `--ip` if auto-discovery fails or you need a specific DC.
+- **Domain** — Resolved from DC discovery if not provided.
+- **Base DN** — Derived from the domain name (e.g. `lab.local` → `DC=lab,DC=local`) if not provided.
+- **Credentials** — Uses the current access token if `--username` and `--password` are not provided.
 
 Big shoutout to https://github.com/ZakiPedio/BridgeHead/. Was working on my own C implementation for ADWS, but ZakiPedio released a C++ library which I used heavily when creating this C implementation that was compatible with BOFs.
 
@@ -18,22 +21,35 @@ beacon> adwsldapsearch
 	adwsldapsearch --ip 10.0.0.1 --domain example.com --username user --password password --query (objectClass=user) --attrs sAMAccountName,description --dn DC=lab,DC=local
 	
 	Arguments:
-		--ip			IP address of server running ADWS, typically domain controller.
-		--domain		Domain Name of the Domain you are querying.
-		--username		(OPTIONAL)Username to use for authentication, use --domain to specify user domain. 
-		--password		(OPTIONAL) Password to use for authentication. (OPTIONAL)
+		--ip			(OPTIONAL) IP address of server running ADWS, typically domain controller. Auto-resolved if omitted.
+		--domain		(OPTIONAL) Domain name. Auto-resolved from DC discovery if omitted.
+		--username		(OPTIONAL) Username to use for authentication, use --domain to specify user domain.
+		--password		(OPTIONAL) Password to use for authentication.
 		--query			LDAP Query, CNA handles spaces in arguments, dont need to use quotes.
 		--attrs			(OPTIONAL) Attributes for LDAP query. Use * to return all attributes including nTSecurityDescriptor. 
-		--dn            Search Base for the LDAP Query 
+		--dn            	(OPTIONAL) Search Base for the LDAP Query. Derived from domain name if omitted.
 		
 	Notes:
 		- Do not wrap any arguments in quotes.
 		- Arguments can be placed in any order.
 		- Providing no username or password will use current access token.
+		- Providing no IP, domain, or DN will auto-resolve from the environment.
 ```
 
 
 ## Example Usage
+
+#### Minimal — auto-resolve everything
+
+Only `--query` is required. DC IP, domain, base DN, and credentials are all auto-resolved from the environment.
+
+```
+beacon> adwsldapsearch --query (samaccountname=administrator) --attrs *
+[+] received output:
+[*] Found DC: 10.0.0.16 (domain: lab.local)
+[*] Resolved BaseDN from domain: DC=lab,DC=local
+[*] Target: 10.0.0.16 | Filter: (samaccountname=administrator) | Attributes: * | BaseDN: DC=lab,DC=local
+```
 
 #### All attributes with nTSecurityDescriptor (`--attrs *`)
 
@@ -99,7 +115,7 @@ For best results with BloodHound, query with `--attrs *` to include all attribut
 
 - [x] User specify dn
 - [x] Authenticate with current access token
-- [x] Auto resolve DC
+- [x] Auto resolve DC, domain, and base DN
 - [x] `--attrs *` includes nTSecurityDescriptor (SD flags control)
 - [x] BOFHound-compatible output format
 - [ ] Test and implement features like configuring RBCD, etc
