@@ -2975,12 +2975,19 @@ extern "C" {
 			DWORD ret = pfn_DsGetDcNameA(NULL, NULL, NULL, NULL, DS_RETURN_DNS_NAME, &pDCI);
 			if (ret == ERROR_SUCCESS) {
 				ip = pDCI->DomainControllerAddress+2;
+				BeaconPrintf(CALLBACK_OUTPUT, "[*] Found DC: %s", ip);
 			}
 			else {
 				BeaconPrintf(CALLBACK_OUTPUT, "Cant Find DC IP Address, Specify with --ip");
 				return;
 			}
 		}
+
+		BeaconPrintf(CALLBACK_OUTPUT, "[*] Target: %s | Filter: %s | Attributes: %s | BaseDN: %s",
+			ip, query && *query ? query : "(objectClass=*)",
+			attrs_str && *attrs_str ? attrs_str : "*",
+			dn && *dn ? dn : "(default)");
+
 		AdwsClient* c = adws_connect(ip, ip, domain, user, pass, "Enumeration", 120000);
 		if (!c) { return; }
 
