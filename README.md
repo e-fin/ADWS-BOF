@@ -111,6 +111,32 @@ bofhound -i adws_output.txt -o /data/
 
 For best results with BloodHound, query with `--attrs *` to include all attributes and security descriptors.
 
+## Building
+
+### Windows (MSVC)
+
+Requires Visual Studio Build Tools with the C++ workload. Open a **Developer Command Prompt** (or x64 Native Tools prompt) and run:
+
+```
+cd ADWS-BOF
+nmake /f Makefile
+```
+
+Output: `x64\Release\adwsldap.x64.o`
+
+### Linux (mingw cross-compilation)
+
+Requires `mingw-w64` (`apt install mingw-w64` on Debian/Ubuntu):
+
+```
+cd ADWS-BOF
+make -f Makefile.linux
+```
+
+Output: `x64/Release/adwsldap.x64.o`
+
+The Linux build uses minimal flags matching the [Cobalt-Strike/bof_template](https://github.com/Cobalt-Strike/bof_template) reference and includes a `___chkstk_ms` assembly stub for stack probing on large frames.
+
 ## TODO
 
 - [x] User specify dn
