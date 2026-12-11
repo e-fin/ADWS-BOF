@@ -2583,13 +2583,18 @@ extern "C" {
 
 		AdwsError err; adws_memset(&err, 0, sizeof(err));
 		if (!check_soap_fault(resp, &err)) {
-
+			BeaconPrintf(CALLBACK_ERROR, "[-] ADWS Enumerate fault: %s — %s",
+				err.code ? err.code : "(no code)",
+				err.reason ? err.reason : "(no reason)");
 			adws_free(resp); adws_free(err.code); adws_free(err.reason); return FALSE;
 		}
 
 		char* enum_ctx = xml_get_text(resp, "EnumerationContext");
 		adws_free(resp);
-		if (!enum_ctx) { return FALSE; }
+		if (!enum_ctx) {
+			BeaconPrintf(CALLBACK_ERROR, "[-] ADWS Enumerate: no EnumerationContext in response");
+			return FALSE;
+		}
 
 
 		int stopped = FALSE, end_of_seq = FALSE, ok = TRUE;
@@ -2629,8 +2634,17 @@ extern "C" {
 			raw_count++;
 
 			if (decoded_responses[raw_count - 1]) {
-				if (xml_find_tag(decoded_responses[raw_count - 1], "EndOfSequence", 0)) end_of_seq = TRUE;
-				if (xml_find_tag(decoded_responses[raw_count - 1], "Fault", 0)) { end_of_seq = TRUE; break; }
+				char* dr = decoded_responses[raw_count - 1];
+				if (xml_find_tag(dr, "EndOfSequence", 0)) end_of_seq = TRUE;
+				if (xml_find_tag(dr, "Fault", 0)) {
+					AdwsError perr; adws_memset(&perr, 0, sizeof(perr));
+					check_soap_fault(dr, &perr);
+					BeaconPrintf(CALLBACK_ERROR, "[-] ADWS Pull fault: %s — %s",
+						perr.code ? perr.code : "(no code)",
+						perr.reason ? perr.reason : "(no reason)");
+					adws_free(perr.code); adws_free(perr.reason);
+					end_of_seq = TRUE; break;
+				}
 			}
 			if (!decode_ok && !end_of_seq) break;
 		}
@@ -2777,17 +2791,7 @@ extern "C" {
 
 					if (!obj_name[0]) break;
 
-					if (adws_strcmp(obj_name, "user") != 0 &&
-						adws_strcmp(obj_name, "computer") != 0 &&
-						adws_strcmp(obj_name, "group") != 0 &&
-						adws_strcmp(obj_name, "contact") != 0 &&
-						adws_strcmp(obj_name, "organizationalUnit") != 0 &&
-						adws_strcmp(obj_name, "container") != 0 &&
-						adws_strcmp(obj_name, "domainDNS") != 0) {
-						while (*ip && *ip != '>') ip++;
-						if (*ip) ip++;
-						continue;
-					}
+					/* Accept any ADWS object class — no allowlist filter */
 
 					char* obj_close = xml_find_tag(ip + 1, obj_name, 1);
 					if (!obj_close) break;
@@ -3022,7 +3026,11 @@ extern "C" {
 
 		AdwsResult result;
 		adws_memset(&result, 0, sizeof(result));
-		adws_enumerate(c, query, attrs, dn, collect_callback, &result, 100000, want_sd_control);
+		if (!adws_enumerate(c, query, attrs, dn, collect_callback, &result, 100000, want_sd_control)) {
+			BeaconPrintf(CALLBACK_ERROR, "[-] ADWS enumeration failed for BaseDN: %s", dn && *dn ? dn : "(default)");
+			adws_close(c);
+			return;
+		}
 
 		for (size_t i = 0; i < result.count; i++) {
 			AdwsObject* obj = &result.objects[i];

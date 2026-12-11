@@ -1,0 +1,57 @@
+# Linux cross-compilation Makefile for ADWS-BOF
+# Produces adwsldap.x64.o (COFF object file) using mingw
+#
+# Build flags match the Cobalt-Strike/bof_template reference.
+# Provides a minimal ___chkstk_ms stub for large stack frames.
+#
+# Usage:
+#   make -f Makefile.linux          # build BOF
+#   make -f Makefile.linux clean    # remove build artifacts
+
+CXX      := x86_64-w64-mingw32-g++
+AS       := x86_64-w64-mingw32-as
+LD       := x86_64-w64-mingw32-ld
+OUTDIR   := ../x64/Release
+SRC      := adwsldap.cpp
+OBJ      := $(OUTDIR)/adwsldap.x64.o
+PREPDIR  := .build
+
+# Minimal flags matching CS BOF template + C++17 required by source.
+# -fno-exceptions -fno-rtti match MSVC /D_HAS_EXCEPTIONS=0 /GR-.
+CXXFLAGS := -c -std=c++17 -fno-exceptions -fno-rtti -Wall \
+            -Wno-write-strings -Wno-multichar
+
+.PHONY: all clean
+
+all: $(OBJ)
+
+# Preprocess source for Linux compatibility:
+#  - Backslash include paths → forward slashes
+#  - Windows.h → windows.h (case-sensitive filesystem)
+#  - MSVC-isms that GCC rejects
+$(PREPDIR)/adwsldap.cpp: $(SRC) | $(PREPDIR)
+	sed -e '/^#include/s|\\|/|g' \
+	    -e 's|#include <Windows.h>|#include <windows.h>|' \
+	    -e 's|(SEC_WINNT_AUTH_IDENTITY_A)NULL|{0}|' \
+	    -e 's|i32 st = NULL|i32 st = 0|' \
+	    $< > $@
+
+$(PREPDIR):
+	mkdir -p $(PREPDIR)
+
+$(PREPDIR)/adwsldap.o: $(PREPDIR)/adwsldap.cpp beacon.h base/helpers.h | $(PREPDIR)
+	$(CXX) $(CXXFLAGS) -I. -o $@ $(PREPDIR)/adwsldap.cpp
+
+# Minimal ___chkstk_ms for GCC's large-stack-frame probe calls
+$(PREPDIR)/chkstk.o: chkstk.S | $(PREPDIR)
+	$(CXX) -c -o $@ $<
+
+# Merge both objects into a single relocatable BOF
+$(OBJ): $(PREPDIR)/adwsldap.o $(PREPDIR)/chkstk.o | $(OUTDIR)
+	$(LD) -r -o $@ $(PREPDIR)/adwsldap.o $(PREPDIR)/chkstk.o
+
+$(OUTDIR):
+	mkdir -p $(OUTDIR)
+
+clean:
+	rm -rf $(PREPDIR) $(OUTDIR)/adwsldap.x64.o
